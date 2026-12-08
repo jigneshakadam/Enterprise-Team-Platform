@@ -1,0 +1,75 @@
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:-platformadmin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-change-this-local-password}
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  auth-service:
+    build: ./services/auth-service
+    environment:
+      PORT: "4001"
+      MONGO_URI: "mongodb://${MONGO_ROOT_USERNAME:-platformadmin}:${MONGO_ROOT_PASSWORD:-change-this-local-password}@mongo:27017/enterprise_platform?authSource=admin"
+      JWT_SECRET: "${JWT_SECRET:-replace-this-with-a-long-random-secret}"
+      CLIENT_ORIGIN: "http://localhost:5173"
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  user-service:
+    build: ./services/user-service
+    environment:
+      PORT: "4002"
+      MONGO_URI: "mongodb://${MONGO_ROOT_USERNAME:-platformadmin}:${MONGO_ROOT_PASSWORD:-change-this-local-password}@mongo:27017/enterprise_platform?authSource=admin"
+      JWT_SECRET: "${JWT_SECRET:-replace-this-with-a-long-random-secret}"
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  project-service:
+    build: ./services/project-service
+    environment:
+      PORT: "4003"
+      MONGO_URI: "mongodb://${MONGO_ROOT_USERNAME:-platformadmin}:${MONGO_ROOT_PASSWORD:-change-this-local-password}@mongo:27017/enterprise_platform?authSource=admin"
+      JWT_SECRET: "${JWT_SECRET:-replace-this-with-a-long-random-secret}"
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  api-gateway:
+    build: ./services/api-gateway
+    ports:
+      - "4000:4000"
+    environment:
+      PORT: "4000"
+      AUTH_SERVICE_URL: "http://auth-service:4001"
+      USER_SERVICE_URL: "http://user-service:4002"
+      PROJECT_SERVICE_URL: "http://project-service:4003"
+      CLIENT_ORIGIN: "http://localhost:5173"
+    depends_on:
+      - auth-service
+      - user-service
+      - project-service
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_URL: "http://localhost:4000"
+    depends_on:
+      - api-gateway
+
+volumes:
+  mongo_data:
